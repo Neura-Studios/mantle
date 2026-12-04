@@ -14,6 +14,19 @@ Since a remote state file can be accessed and updated from anywhere, you can sha
 branches and computers. This makes it less likely your state files gets out of sync with the real
 resources in Roblox, and it is ideal for continuous deployment (CD) scenarios.
 
+### Recovering a developer product create
+
+Mantle checkpoints each new developer product in the configured state before sending the create
+request. If the response is lost, rerun the same configuration against the same state. Mantle
+checks the universe for exactly one matching name, description, and price and records its ID; it
+does not send another create request. If there is no unambiguous match, the deployment fails and
+the checkpoint remains under `pending_product_creates`, keyed by environment and resource ID.
+
+Do not discard that state, change the product inputs, or run overlapping deploys against it.
+If the checkpoint remains unresolved, compare it with the product catalog in Creator Hub.
+Back up the state before manually reconciling it. Only clear the checkpoint to allow another
+create after independently confirming the first request did not create a product.
+
 ### Supported cloud providers
 
 <br />

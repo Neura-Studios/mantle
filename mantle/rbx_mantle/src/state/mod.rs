@@ -201,6 +201,7 @@ pub async fn get_state_from_source(
         Some(ResourceState::Versioned(VersionedResourceState::V6(state))) => state,
         None => ResourceStateVLatest {
             environments: BTreeMap::new(),
+            pending_product_creates: BTreeMap::new(),
         },
     })
 }

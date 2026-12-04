@@ -23,6 +23,7 @@ use rbx_auth::{RobloxCookieStore, RobloxCsrfTokenStore};
 use reqwest::header::{HeaderMap, HeaderValue};
 
 pub struct RobloxApi {
+    product_limits: developer_products::ProductLimits,
     client: reqwest::Client,
     open_cloud_client: Option<reqwest::Client>,
     csrf_token_store: RobloxCsrfTokenStore,
@@ -35,6 +36,7 @@ impl RobloxApi {
         open_cloud_api_key: Option<String>,
     ) -> RobloxApiResult<Self> {
         Ok(Self {
+            product_limits: Default::default(),
             csrf_token_store,
             client: reqwest::Client::builder()
                 .connection_verbose(true)

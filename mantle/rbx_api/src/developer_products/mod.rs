@@ -1,4 +1,6 @@
 pub mod models;
+mod pacing;
+pub(crate) use pacing::ProductLimits;
 
 use std::{path::PathBuf, time::Duration};
 
@@ -31,8 +33,7 @@ impl RobloxApi {
             .icon_image_asset_id;
 
         let res = self
-            .csrf_token_store
-            .send_request(|| async {
+            .product_request(&self.product_limits.writes, || async {
                 Ok(self
                     .client
                     .patch(format!(
@@ -72,14 +73,14 @@ impl RobloxApi {
         description: String,
     ) -> RobloxApiResult<DeveloperProductResponse> {
         let res = self
-            .csrf_token_store
-            .send_request(|| async {
+            .product_request(&self.product_limits.writes, || async {
                 Ok(self
                     .client
                     .post(format!(
                         "https://apis.roblox.com/developer-products/v2/universes/{}/developer-products",
                         experience_id
                     ))
+                    .timeout(Duration::from_secs(30))
                     .multipart(
                         Form::new()
                             .text("name", name.clone())
@@ -99,8 +100,7 @@ impl RobloxApi {
         page_token: Option<&str>,
     ) -> RobloxApiResult<ListDeveloperProductsResponse> {
         let res = self
-            .csrf_token_store
-            .send_request(|| async {
+            .product_request(&self.product_limits.reads, || async {
                 let mut request = self.client.get(format!(
                     "https://apis.roblox.com/developer-products/v2/universes/{}/developer-products/creator",
                     experience_id
@@ -145,8 +145,7 @@ impl RobloxApi {
         product_id: AssetId,
     ) -> RobloxApiResult<DeveloperProductResponse> {
         let res = self
-            .csrf_token_store
-            .send_request(|| async {
+            .product_request(&self.product_limits.reads, || async {
                 Ok(self.client.get(format!(
                     "https://apis.roblox.com/developer-products/v2/universes/{}/developer-products/{}/creator",
                     experience_id, product_id
@@ -166,8 +165,7 @@ impl RobloxApi {
         description: String,
     ) -> RobloxApiResult<()> {
         let res = self
-            .csrf_token_store
-            .send_request(|| async {
+            .product_request(&self.product_limits.writes, || async {
                 Ok(self
                     .client
                     .patch(format!(

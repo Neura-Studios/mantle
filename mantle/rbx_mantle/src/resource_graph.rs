@@ -62,6 +62,7 @@ pub trait ResourceManager<TInputs, TOutputs> {
 
     async fn create(
         &self,
+        resource_id: &str,
         inputs: TInputs,
         dependency_outputs: Vec<TOutputs>,
         price: Option<u32>,
@@ -76,6 +77,7 @@ pub trait ResourceManager<TInputs, TOutputs> {
 
     async fn update(
         &self,
+        resource_id: &str,
         inputs: TInputs,
         outputs: TOutputs,
         dependency_outputs: Vec<TOutputs>,
@@ -443,7 +445,13 @@ where
             };
 
             match manager
-                .update(resource.get_inputs(), outputs, dependency_outputs, price)
+                .update(
+                    resource_id,
+                    resource.get_inputs(),
+                    outputs,
+                    dependency_outputs,
+                    price,
+                )
                 .await
             {
                 Ok(outputs) => OperationResult::SucceededUpdate(outputs),
@@ -492,7 +500,12 @@ where
             };
 
             match manager
-                .create(resource.get_inputs(), dependency_outputs, price)
+                .create(
+                    resource_id,
+                    resource.get_inputs(),
+                    dependency_outputs,
+                    price,
+                )
                 .await
             {
                 Ok(outputs) => OperationResult::SucceededCreate(outputs),

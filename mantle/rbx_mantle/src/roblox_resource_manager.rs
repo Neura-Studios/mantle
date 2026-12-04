@@ -14,7 +14,7 @@ use rbx_api::{
     },
     assets::models::{CreateAssetQuota, CreateAudioAssetResponse, Creator, QuotaDuration},
     badges::models::CreateBadgeResponse,
-    developer_products::models::{CreateDeveloperProductIconResponse, DeveloperProductResponse},
+    developer_products::models::CreateDeveloperProductIconResponse,
     experiences::models::{CreateExperienceResponse, ExperienceConfigurationModel},
     game_passes::models::{CreateGamePassResponse, GetGamePassResponse},
     models::{AssetId, AssetTypeId, CreatorType, UploadImageResponse},
@@ -70,7 +70,7 @@ pub struct SocialLinkInputs {
     pub link_type: SocialLinkType,
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProductInputs {
     pub name: String,
@@ -324,6 +324,7 @@ impl Resource<RobloxInputs, RobloxOutputs> for RobloxResource {
 }
 
 pub struct RobloxResourceManager {
+    product_creates: Option<tokio::sync::Mutex<crate::product_creates::ProductCreates>>,
     roblox_api: RobloxApi,
     roblox_cloud: Option<RbxCloud>,
     project_path: PathBuf,
@@ -333,6 +334,23 @@ pub struct RobloxResourceManager {
 }
 
 impl RobloxResourceManager {
+    pub fn track_product_creates(
+        &mut self,
+        config: crate::config::StateConfig,
+        environment: String,
+        state: crate::state::ResourceStateVLatest,
+    ) {
+        self.product_creates = Some(tokio::sync::Mutex::new(
+            crate::product_creates::ProductCreates::new(config, environment, state),
+        ));
+    }
+
+    pub fn finish_product_creates(&mut self, state: &mut crate::state::ResourceStateVLatest) {
+        if let Some(creates) = self.product_creates.take() {
+            creates.into_inner().finish(state);
+        }
+    }
+
     pub fn set_experience_id(&self, experience_id: AssetId) {
         *self.experience_id.write().unwrap() = Some(experience_id);
     }
@@ -373,6 +391,7 @@ impl RobloxResourceManager {
 
         Ok(Self {
             roblox_api,
+            product_creates: None,
             roblox_cloud,
             project_path: project_path.to_path_buf(),
             experience_id: RwLock::new(None),
@@ -434,6 +453,7 @@ impl ResourceManager<RobloxInputs, RobloxOutputs> for RobloxResourceManager {
 
     async fn create(
         &self,
+        resource_id: &str,
         inputs: RobloxInputs,
         dependency_outputs: Vec<RobloxOutputs>,
         price: Option<u32>,
@@ -593,13 +613,19 @@ impl ResourceManager<RobloxInputs, RobloxOutputs> for RobloxResourceManager {
             RobloxInputs::Product(inputs) => {
                 let experience = single_output!(dependency_outputs, RobloxOutputs::Experience);
 
-                let DeveloperProductResponse { product_id, .. } = self
-                    .roblox_api
-                    .create_developer_product(
+                let creates = self
+                    .product_creates
+                    .as_ref()
+                    .ok_or("Product create requires a deployment state checkpoint")?;
+                let product_id = creates
+                    .lock()
+                    .await
+                    .create(
+                        &self.roblox_api,
+                        &self.project_path,
+                        resource_id,
                         experience.asset_id,
-                        inputs.name,
-                        inputs.price,
-                        inputs.description,
+                        inputs,
                     )
                     .await?;
 
@@ -802,6 +828,7 @@ impl ResourceManager<RobloxInputs, RobloxOutputs> for RobloxResourceManager {
     // TODO: Consider moving `outputs` into `dependency_outputs`.
     async fn update(
         &self,
+        resource_id: &str,
         inputs: RobloxInputs,
         outputs: RobloxOutputs,
         dependency_outputs: Vec<RobloxOutputs>,
@@ -810,33 +837,42 @@ impl ResourceManager<RobloxInputs, RobloxOutputs> for RobloxResourceManager {
         match (inputs.clone(), outputs.clone()) {
             (RobloxInputs::Experience(_), RobloxOutputs::Experience(_)) => {
                 self.delete(outputs, dependency_outputs.clone()).await?;
-                self.create(inputs, dependency_outputs, price).await
+                self.create(resource_id, inputs, dependency_outputs, price)
+                    .await
             }
             (RobloxInputs::ExperienceConfiguration(_), RobloxOutputs::ExperienceConfiguration) => {
-                self.create(inputs, dependency_outputs, price).await
+                self.create(resource_id, inputs, dependency_outputs, price)
+                    .await
             }
             (RobloxInputs::ExperienceActivation(_), RobloxOutputs::ExperienceActivation) => {
-                self.create(inputs, dependency_outputs, price).await
+                self.create(resource_id, inputs, dependency_outputs, price)
+                    .await
             }
             (RobloxInputs::ExperienceIcon(_), RobloxOutputs::ExperienceIcon(_)) => {
-                self.create(inputs, dependency_outputs, price).await
+                self.create(resource_id, inputs, dependency_outputs, price)
+                    .await
             }
             (RobloxInputs::ExperienceThumbnail(_), RobloxOutputs::ExperienceThumbnail(_)) => {
                 self.delete(outputs, dependency_outputs.clone()).await?;
-                self.create(inputs, dependency_outputs, price).await
+                self.create(resource_id, inputs, dependency_outputs, price)
+                    .await
             }
             (RobloxInputs::ExperienceThumbnailOrder, RobloxOutputs::ExperienceThumbnailOrder) => {
-                self.create(inputs, dependency_outputs, price).await
+                self.create(resource_id, inputs, dependency_outputs, price)
+                    .await
             }
             // TODO: is this correct?
             (RobloxInputs::Place(_), RobloxOutputs::Place(_)) => {
-                self.create(inputs, dependency_outputs, price).await
+                self.create(resource_id, inputs, dependency_outputs, price)
+                    .await
             }
             (RobloxInputs::PlaceFile(_), RobloxOutputs::PlaceFile(_)) => {
-                self.create(inputs, dependency_outputs, price).await
+                self.create(resource_id, inputs, dependency_outputs, price)
+                    .await
             }
             (RobloxInputs::PlaceConfiguration(_), RobloxOutputs::PlaceConfiguration) => {
-                self.create(inputs, dependency_outputs, price).await
+                self.create(resource_id, inputs, dependency_outputs, price)
+                    .await
             }
             (RobloxInputs::SocialLink(inputs), RobloxOutputs::SocialLink(outputs)) => {
                 let experience = single_output!(dependency_outputs, RobloxOutputs::Experience);
@@ -854,7 +890,8 @@ impl ResourceManager<RobloxInputs, RobloxOutputs> for RobloxResourceManager {
                 Ok(RobloxOutputs::SocialLink(outputs))
             }
             (RobloxInputs::ProductIcon(_), RobloxOutputs::ProductIcon(_)) => {
-                self.create(inputs, dependency_outputs, price).await
+                self.create(resource_id, inputs, dependency_outputs, price)
+                    .await
             }
             (RobloxInputs::Product(inputs), RobloxOutputs::Product(outputs)) => {
                 let experience = single_output!(dependency_outputs, RobloxOutputs::Experience);
@@ -916,10 +953,12 @@ impl ResourceManager<RobloxInputs, RobloxOutputs> for RobloxResourceManager {
                 }))
             }
             (RobloxInputs::ImageAsset(_), RobloxOutputs::ImageAsset(_)) => {
-                self.create(inputs, dependency_outputs, price).await
+                self.create(resource_id, inputs, dependency_outputs, price)
+                    .await
             }
             (RobloxInputs::AudioAsset(_), RobloxOutputs::AudioAsset(_)) => {
-                self.create(inputs, dependency_outputs, price).await
+                self.create(resource_id, inputs, dependency_outputs, price)
+                    .await
             }
             (RobloxInputs::AssetAlias(inputs), RobloxOutputs::AssetAlias(outputs)) => {
                 let experience = single_output!(dependency_outputs, RobloxOutputs::Experience);

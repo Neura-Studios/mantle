@@ -174,6 +174,11 @@ pub async fn run(project: Option<&str>, environment: Option<&str>, allow_purchas
         resource_manager.set_experience_id(experience.asset_id);
     }
 
+    resource_manager.track_product_creates(
+        state_config.clone(),
+        environment_config.label.clone(),
+        state.clone(),
+    );
     let results = next_graph
         .evaluate(&current_graph, &mut resource_manager, allow_purchases)
         .await;
@@ -221,6 +226,7 @@ pub async fn run(project: Option<&str>, environment: Option<&str>, allow_purchas
     }
 
     logger::start_action("Saving state:");
+    resource_manager.finish_product_creates(&mut state);
     state.environments.insert(
         environment_config.label.clone(),
         next_graph.get_resource_list(),
